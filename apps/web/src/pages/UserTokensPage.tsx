@@ -33,7 +33,7 @@ export default function UserTokensPage() {
           Access Tokens
         </Typography>
         <Typography color="text.secondary" sx={{ mb: 2 }}>
-          Create and revoke personal access tokens for API and CLI access.
+          Create, revoke and delete personal access tokens for API and CLI access.
         </Typography>
 
         <PersonalAccessTokens />

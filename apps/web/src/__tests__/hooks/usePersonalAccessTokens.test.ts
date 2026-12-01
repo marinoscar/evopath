@@ -9,6 +9,7 @@ vi.mock('../../services/api', () => ({
   getPersonalAccessTokens: vi.fn(),
   createPersonalAccessToken: vi.fn(),
   revokePersonalAccessToken: vi.fn(),
+  deletePersonalAccessToken: vi.fn(),
 }));
 
 // Mock data
@@ -98,6 +99,7 @@ describe('usePersonalAccessTokens', () => {
       expect(typeof result.current.fetchTokens).toBe('function');
       expect(typeof result.current.createToken).toBe('function');
       expect(typeof result.current.revokeToken).toBe('function');
+      expect(typeof result.current.deleteToken).toBe('function');
     });
   });
 
@@ -409,6 +411,73 @@ describe('usePersonalAccessTokens', () => {
       });
 
       expect(result.current.error).toBeNull();
+    });
+  });
+
+  // ============================================================================
+  // deleteToken (permanent delete, EnterpriseAppBase#1225)
+  // ============================================================================
+
+  describe('deleteToken', () => {
+    it('calls deletePersonalAccessToken, not revoke, and refreshes the list', async () => {
+      vi.mocked(api.getPersonalAccessTokens)
+        .mockResolvedValueOnce([mockToken1, mockToken2]) // initial mount
+        .mockResolvedValueOnce([mockToken1]); // refresh after delete (token2 gone)
+      vi.mocked(api.deletePersonalAccessToken).mockResolvedValue(undefined);
+
+      const { result } = renderHook(() => usePersonalAccessTokens());
+      await waitFor(() => expect(result.current.tokens).toHaveLength(2));
+
+      await act(async () => {
+        await result.current.deleteToken('pat-id-2');
+      });
+
+      expect(api.deletePersonalAccessToken).toHaveBeenCalledWith('pat-id-2');
+      expect(api.revokePersonalAccessToken).not.toHaveBeenCalled();
+      await waitFor(() => expect(result.current.tokens).toHaveLength(1));
+      expect(result.current.tokens[0].id).toBe('pat-id-1');
+    });
+
+    it('sets the error and rethrows when delete fails', async () => {
+      vi.mocked(api.getPersonalAccessTokens).mockResolvedValue([mockToken1]);
+      vi.mocked(api.deletePersonalAccessToken).mockRejectedValue(
+        new Error('Revoke the token before deleting it'),
+      );
+
+      const { result } = renderHook(() => usePersonalAccessTokens());
+      await waitFor(() => expect(result.current.isLoading).toBe(false));
+
+      let caughtError: Error | null = null;
+      await act(async () => {
+        try {
+          await result.current.deleteToken('pat-id-1');
+        } catch (err) {
+          caughtError = err as Error;
+        }
+      });
+
+      expect((caughtError as Error | null)?.message).toBe('Revoke the token before deleting it');
+      await waitFor(() =>
+        expect(result.current.error).toBe('Revoke the token before deleting it'),
+      );
+    });
+
+    it("uses 'Failed to delete token' for non-Error failures", async () => {
+      vi.mocked(api.getPersonalAccessTokens).mockResolvedValue([mockToken1]);
+      vi.mocked(api.deletePersonalAccessToken).mockRejectedValue('unknown failure');
+
+      const { result } = renderHook(() => usePersonalAccessTokens());
+      await waitFor(() => expect(result.current.isLoading).toBe(false));
+
+      await act(async () => {
+        try {
+          await result.current.deleteToken('pat-id-1');
+        } catch {
+          // expected
+        }
+      });
+
+      await waitFor(() => expect(result.current.error).toBe('Failed to delete token'));
     });
   });
 });

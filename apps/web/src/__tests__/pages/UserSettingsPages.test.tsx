@@ -366,7 +366,7 @@ describe('UserTokensPage', () => {
 
     expect(screen.getByRole('heading', { name: /access tokens/i })).toBeInTheDocument();
     expect(
-      screen.getByText(/create and revoke personal access tokens/i),
+      screen.getByText(/create, revoke and delete personal access tokens/i),
     ).toBeInTheDocument();
   });
 

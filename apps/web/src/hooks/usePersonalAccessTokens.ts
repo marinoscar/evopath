@@ -4,6 +4,7 @@ import {
   getPersonalAccessTokens as fetchTokensApi,
   createPersonalAccessToken as createTokenApi,
   revokePersonalAccessToken as revokeTokenApi,
+  deletePersonalAccessToken as deleteTokenApi,
 } from '../services/api';
 import { useIsMounted } from './useIsMounted';
 
@@ -18,6 +19,8 @@ interface UsePersonalAccessTokensResult {
     durationUnit: PatDurationUnit;
   }) => Promise<PatCreatedResponse>;
   revokeToken: (id: string) => Promise<void>;
+  /** Permanently delete a revoked or expired token; the API refuses an active one (409). */
+  deleteToken: (id: string) => Promise<void>;
 }
 
 export function usePersonalAccessTokens(): UsePersonalAccessTokensResult {
@@ -83,6 +86,22 @@ export function usePersonalAccessTokens(): UsePersonalAccessTokensResult {
     [fetchTokens, isMounted],
   );
 
+  const deleteToken = useCallback(
+    async (id: string) => {
+      setError(null);
+      try {
+        await deleteTokenApi(id);
+        // Refresh the list: the deleted row disappears from the server's answer.
+        await fetchTokens();
+      } catch (err) {
+        const message = err instanceof Error ? err.message : 'Failed to delete token';
+        if (isMounted()) setError(message);
+        throw err;
+      }
+    },
+    [fetchTokens, isMounted],
+  );
+
   useEffect(() => {
     fetchTokens();
   }, [fetchTokens]);
@@ -94,5 +113,6 @@ export function usePersonalAccessTokens(): UsePersonalAccessTokensResult {
     fetchTokens,
     createToken,
     revokeToken,
+    deleteToken,
   };
 }
