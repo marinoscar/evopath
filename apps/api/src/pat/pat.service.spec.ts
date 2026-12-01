@@ -1,6 +1,6 @@
 import { Test, TestingModule } from '@nestjs/testing';
-import { NotFoundException } from '@nestjs/common';
-import { PatService } from './pat.service';
+import { ConflictException, NotFoundException } from '@nestjs/common';
+import { PatService, PAT_DELETED_AUDIT_ACTION } from './pat.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { createMockPrismaService, MockPrismaService } from '../../test/mocks/prisma.mock';
 import { CreatePatDto } from './dto/create-pat.dto';
@@ -356,6 +356,54 @@ describe('PatService', () => {
 
       // Should not call update
       expect(mockPrisma.personalAccessToken.update).not.toHaveBeenCalled();
+    });
+  });
+
+  // ============================================================================
+  // deleteToken
+  // ============================================================================
+
+  describe('deleteToken', () => {
+    beforeEach(() => {
+      mockPrisma.$transaction.mockImplementation(async (arg: any) => Promise.all(arg));
+    });
+
+    it.each([
+      ['revoked', { revokedAt: new Date(Date.now() - 1000) }],
+      ['expired', { expiresAt: new Date(Date.now() - 1000) }],
+    ])('deletes a %s token and audits it', async (state, patch) => {
+      mockPrisma.personalAccessToken.findFirst.mockResolvedValue({ ...mockPatRecord, ...patch } as any);
+
+      await service.deleteToken(mockUserId, mockPatRecord.id);
+
+      expect(mockPrisma.personalAccessToken.findFirst).toHaveBeenCalledWith({
+        where: { id: mockPatRecord.id, userId: mockUserId },
+      });
+      expect(mockPrisma.personalAccessToken.delete).toHaveBeenCalledWith({ where: { id: mockPatRecord.id } });
+      expect(mockPrisma.auditEvent.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          actorUserId: mockUserId,
+          action: PAT_DELETED_AUDIT_ACTION,
+          meta: { name: 'My Token', state },
+        }),
+      });
+    });
+
+    it('refuses an active token with 409 and keeps it', async () => {
+      mockPrisma.personalAccessToken.findFirst.mockResolvedValue(mockPatRecord as any);
+
+      await expect(service.deleteToken(mockUserId, mockPatRecord.id)).rejects.toThrow(ConflictException);
+      await expect(service.deleteToken(mockUserId, mockPatRecord.id)).rejects.toThrow(
+        'Revoke the token before deleting it',
+      );
+      expect(mockPrisma.personalAccessToken.delete).not.toHaveBeenCalled();
+    });
+
+    it('answers 404 for an unknown or foreign token', async () => {
+      mockPrisma.personalAccessToken.findFirst.mockResolvedValue(null);
+
+      await expect(service.deleteToken(mockUserId, 'x')).rejects.toThrow(NotFoundException);
+      expect(mockPrisma.personalAccessToken.delete).not.toHaveBeenCalled();
     });
   });
 

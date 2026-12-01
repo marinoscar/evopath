@@ -474,4 +474,91 @@ describe('Personal Access Tokens (Integration)', () => {
         .expect(404);
     });
   });
+
+  describe('DELETE /api/pat/:id/permanent', () => {
+    const makePat = (userId: string, patch: Record<string, unknown> = {}) => {
+      const now = new Date();
+      return {
+        id: randomUUID(),
+        userId,
+        name: 'Old Token',
+        tokenHash: 'hash',
+        tokenPrefix: 'pat_old1',
+        durationValue: 30,
+        durationUnit: 'days',
+        expiresAt: new Date(now.getTime() + 30 * 86400000),
+        lastUsedAt: null,
+        revokedAt: null,
+        createdAt: now,
+        updatedAt: now,
+        ...patch,
+      };
+    };
+
+    it('should return 401 when not authenticated', async () => {
+      await request(context.app.getHttpServer())
+        .delete(`/api/pat/${randomUUID()}/permanent`)
+        .expect(401);
+    });
+
+    it('should delete a revoked token and return 204', async () => {
+      const user = await createMockAdminUser(context);
+      const pat = makePat(user.id, { revokedAt: new Date(Date.now() - 1000) });
+      context.prismaMock.personalAccessToken.findFirst.mockResolvedValue(pat);
+      context.prismaMock.$transaction.mockImplementation(async (arg: any) => Promise.all(arg));
+
+      await request(context.app.getHttpServer())
+        .delete(`/api/pat/${pat.id}/permanent`)
+        .set(authHeader(user.accessToken))
+        .expect(204);
+
+      expect(context.prismaMock.personalAccessToken.delete).toHaveBeenCalledWith({
+        where: { id: pat.id },
+      });
+    });
+
+    it('should delete an expired token and return 204', async () => {
+      const user = await createMockAdminUser(context);
+      const pat = makePat(user.id, { expiresAt: new Date(Date.now() - 1000) });
+      context.prismaMock.personalAccessToken.findFirst.mockResolvedValue(pat);
+      context.prismaMock.$transaction.mockImplementation(async (arg: any) => Promise.all(arg));
+
+      await request(context.app.getHttpServer())
+        .delete(`/api/pat/${pat.id}/permanent`)
+        .set(authHeader(user.accessToken))
+        .expect(204);
+    });
+
+    it('should return 409 for an active token', async () => {
+      const user = await createMockAdminUser(context);
+      const pat = makePat(user.id);
+      context.prismaMock.personalAccessToken.findFirst.mockResolvedValue(pat);
+
+      await request(context.app.getHttpServer())
+        .delete(`/api/pat/${pat.id}/permanent`)
+        .set(authHeader(user.accessToken))
+        .expect(409);
+
+      expect(context.prismaMock.personalAccessToken.delete).not.toHaveBeenCalled();
+    });
+
+    it('should return 404 for an unknown or foreign token', async () => {
+      const user = await createMockAdminUser(context);
+      context.prismaMock.personalAccessToken.findFirst.mockResolvedValue(null);
+
+      await request(context.app.getHttpServer())
+        .delete(`/api/pat/${randomUUID()}/permanent`)
+        .set(authHeader(user.accessToken))
+        .expect(404);
+    });
+
+    it('should return 400 for an invalid UUID', async () => {
+      const user = await createMockAdminUser(context);
+
+      await request(context.app.getHttpServer())
+        .delete('/api/pat/not-a-uuid/permanent')
+        .set(authHeader(user.accessToken))
+        .expect(400);
+    });
+  });
 });

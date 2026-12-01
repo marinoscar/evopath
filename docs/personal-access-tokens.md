@@ -32,7 +32,9 @@ cannot be shown again. If you lose it, revoke it and create a new one.
 
 The Access Tokens page lists every token you own with its name, status
 (Active, Expired or Revoked), token prefix, created date, expiry and last-used
-time. **Revoke** stops a token immediately and cannot be undone.
+time. **Revoke** stops a token immediately and cannot be undone. **Delete**
+removes a revoked or expired token from the list and the database for good; an
+active token cannot be deleted (revoke it first).
 
 ## Using a Token
 
@@ -60,6 +62,7 @@ acts on the caller's own tokens. Full schemas are in `/api/docs` under
 | `POST` | `/api/pat` | `201` with the new token (the only time `token` is returned) |
 | `GET` | `/api/pat` | `200` with every token the caller owns, newest first |
 | `DELETE` | `/api/pat/{id}` | `204 No Content`; `404` if the token is not the caller's or is already revoked |
+| `DELETE` | `/api/pat/{id}/permanent` | Permanently deletes a revoked or expired token: `204 No Content`; `404` if unknown or not the caller's; `409` ("Revoke the token before deleting it") if still active. Writes a `pat:deleted` audit event (name, whether it was revoked or expired) in the same transaction. Revoke stays the kill switch; the earlier revoke is not audited here. |
 
 ### Create request
 

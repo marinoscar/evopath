@@ -79,4 +79,19 @@ export class PatController {
   ): Promise<void> {
     await this.patService.revokeToken(userId, id);
   }
+
+  @Delete(':id/permanent')
+  @Auth()
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiOperation({ summary: 'Permanently delete a revoked or expired Personal Access Token' })
+  @ApiParam({ name: 'id', type: String, format: 'uuid' })
+  @ApiResponse({ status: 204, description: 'Token deleted' })
+  @ApiResponse({ status: 404, description: 'Token not found' })
+  @ApiResponse({ status: 409, description: 'Token is still active; revoke it first' })
+  async deleteToken(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser('id') userId: string,
+  ): Promise<void> {
+    await this.patService.deleteToken(userId, id);
+  }
 }
