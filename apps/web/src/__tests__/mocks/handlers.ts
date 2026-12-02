@@ -356,6 +356,14 @@ export const handlers = [
     });
   }),
 
+  // Personal access tokens. `DELETE /pat/:id/permanent` (EnterpriseAppBase#1225)
+  // removes a revoked or expired token for good; the API answers 409 for an
+  // active one and 404 for an unknown id. Tests that need those refusals
+  // override with `server.use`. `DELETE /pat/:id` stays the revoke call.
+  http.get(`${API_BASE}/pat`, () => HttpResponse.json({ data: [] })),
+  http.delete(`${API_BASE}/pat/:id/permanent`, () => new HttpResponse(null, { status: 204 })),
+  http.delete(`${API_BASE}/pat/:id`, () => new HttpResponse(null, { status: 204 })),
+
   http.delete(`${API_BASE}/user-settings/profile-image`, () => {
     return HttpResponse.json({
       data: {

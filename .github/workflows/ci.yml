@@ -356,6 +356,20 @@ jobs:
       - run: npm run db:check:database --workspace=api
       - run: npm run db:drift --workspace=api
 
+      # pg_dump/pg_restore must match the server's major version (16, the
+      # service above). The runner image ships a newer client, whose archives
+      # `SET transaction_timeout`, which a 16 server rejects, so the restore
+      # round-trip specs failed. Install the 16 client from PGDG and put it
+      # first on PATH (the app resolves both binaries from PATH).
+      - name: Pin Postgres client tools to the server major (16)
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq postgresql-common
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get install -y -qq postgresql-client-16
+          echo /usr/lib/postgresql/16/bin >> "$GITHUB_PATH"
+          /usr/lib/postgresql/16/bin/pg_restore --version
+
       # The one place in CI a real Postgres is up: `*.db.spec.ts` (job-schema
       # index/constraint assertions today, see apps/api/test/jobs/) are
       # excluded from every other `npm test`/`test:unit`/`test:cov`/`test:ci`

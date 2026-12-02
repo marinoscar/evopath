@@ -5,7 +5,7 @@
  *
  *  - The `{isLoading ? <CircularProgress/> : ...}` ternary. `loading` is a
  *    prop; the table stays mounted across the refetch that follows every
- *    create and every revoke.
+ *    create, revoke and delete.
  *  - The bare `<Box sx={{ overflowX: 'auto' }}>` around the table. `DataTable`
  *    owns its own scroll container, and a second one nested outside it gives
  *    the page two independent horizontal scrollers over the same content.
@@ -25,7 +25,8 @@
 import { useMemo, useState } from 'react';
 import { Alert, Box, Button, Card, CardContent, Typography } from '@mui/material';
 import AddIcon from '@mui/icons-material/Add';
-import DeleteIcon from '@mui/icons-material/Delete';
+import BlockIcon from '@mui/icons-material/Block';
+import DeleteForeverIcon from '@mui/icons-material/DeleteForever';
 import { DataTable } from '../datatable';
 import type { DataTableRowAction } from '../datatable';
 import { usePersonalAccessTokens } from '../../hooks/usePersonalAccessTokens';
@@ -35,12 +36,15 @@ import type { PatCreatedResponse, PersonalAccessToken } from '../../types';
 import { TABLE_ID, buildPatColumns, getTokenStatus } from './patColumns';
 
 export function PersonalAccessTokens() {
-  const { tokens, isLoading, error, createToken, revokeToken } = usePersonalAccessTokens();
+  const { tokens, isLoading, error, createToken, revokeToken, deleteToken } =
+    usePersonalAccessTokens();
 
   const [createDialogOpen, setCreateDialogOpen] = useState(false);
   const [revealDialogOpen, setRevealDialogOpen] = useState(false);
   const [createdTokenValue, setCreatedTokenValue] = useState<string | null>(null);
-  const [revoking, setRevoking] = useState<string | null>(null);
+  // The id of the row with a revoke or delete in flight. A row's two actions
+  // share it: while either runs, both of that row's controls are off.
+  const [busy, setBusy] = useState<string | null>(null);
 
   const columns = useMemo(() => buildPatColumns(), []);
 
@@ -49,22 +53,27 @@ export function PersonalAccessTokens() {
     setRevealDialogOpen(true);
   };
 
-  // Keyed on `revoking` (a string id or null — a scalar) and the stable
-  // `revokeToken` callback. Never on `tokens`: the hook refetches after every
-  // revoke and hands back brand-new objects.
+  // Keyed on `busy` (a string id or null — a scalar) and the stable
+  // `revokeToken` / `deleteToken` callbacks. Never on `tokens`: the hook
+  // refetches after every revoke or delete and hands back brand-new objects.
+  //
+  // Two actions, so `DataTable` puts them behind one overflow button per row,
+  // named "Row actions for <name> (<id>)", in the grid and in the phone card
+  // alike; each menu item reads "Revoke" or "Delete". Both stay in every row
+  // (disabled, not removed) so a row's shape does not change with its status:
+  // Revoke only for an active token, Delete only for a revoked or expired one,
+  // which is the rule the API enforces (409 for an active token).
   const rowActions = useMemo(
     () =>
       [
         {
           id: 'revoke',
           label: 'Revoke',
-          icon: <DeleteIcon fontSize="small" />,
+          icon: <BlockIcon fontSize="small" />,
           destructive: true,
-          // An expired or already-revoked token keeps its (disabled) control
-          // rather than losing it, so the row's shape does not change with its
-          // status. The in-flight id disables just the row being revoked.
-          disabled: (token) =>
-            getTokenStatus(token) !== 'active' || revoking === token.id,
+          disabled: (token) => getTokenStatus(token) !== 'active' || busy === token.id,
+          disabledReason: (token) =>
+            getTokenStatus(token) !== 'active' ? 'Only an active token can be revoked' : undefined,
           confirm: {
             title: 'Revoke token?',
             description: (token) =>
@@ -72,24 +81,52 @@ export function PersonalAccessTokens() {
             confirmLabel: 'Revoke',
           },
           onClick: (token) => {
-            setRevoking(token.id);
-            void revokeToken(token.id).finally(() => setRevoking(null));
+            setBusy(token.id);
+            // The hook surfaces the failure in the page's error Alert.
+            void revokeToken(token.id)
+              .catch(() => undefined)
+              .finally(() => setBusy(null));
+          },
+        },
+        {
+          id: 'delete',
+          label: 'Delete',
+          icon: <DeleteForeverIcon fontSize="small" />,
+          destructive: true,
+          disabled: (token) => getTokenStatus(token) === 'active' || busy === token.id,
+          disabledReason: (token) =>
+            getTokenStatus(token) === 'active' ? 'Revoke the token before deleting it' : undefined,
+          confirm: {
+            title: 'Delete token?',
+            description: (token) =>
+              `"${token.name}" will be removed permanently from your token list. This cannot be undone.`,
+            confirmLabel: 'Delete',
+          },
+          onClick: (token) => {
+            setBusy(token.id);
+            void deleteToken(token.id)
+              .catch(() => undefined)
+              .finally(() => setBusy(null));
           },
         },
       ] satisfies DataTableRowAction<PersonalAccessToken>[],
-    [revoking, revokeToken],
+    [busy, revokeToken, deleteToken],
   );
 
   return (
     <>
       <Card>
         <CardContent>
+          {/* Below `sm` (600px) the heading and the button stack, and the
+              button takes the full width; from `sm` up they share a row. */}
           <Box
             sx={{
               display: 'flex',
+              flexDirection: { xs: 'column', sm: 'row' },
               justifyContent: 'space-between',
-              alignItems: 'flex-start',
-              mb: 1,
+              alignItems: { xs: 'stretch', sm: 'flex-start' },
+              gap: { xs: 0, sm: 2 },
+              mb: { xs: 2, sm: 1 },
             }}
           >
             <Box>
@@ -105,6 +142,7 @@ export function PersonalAccessTokens() {
               startIcon={<AddIcon />}
               onClick={() => setCreateDialogOpen(true)}
               size="small"
+              sx={{ width: { xs: '100%', sm: 'auto' }, flexShrink: 0 }}
             >
               Create Token
             </Button>

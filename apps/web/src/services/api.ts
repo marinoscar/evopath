@@ -542,6 +542,15 @@ export async function revokePersonalAccessToken(id: string): Promise<void> {
   await api.delete<void>(`/pat/${id}`);
 }
 
+/**
+ * Permanently delete a revoked or expired token (EnterpriseAppBase#1225).
+ * The API answers 409 while the token is still active (revoke it first) and
+ * 404 for an unknown id; `DELETE /pat/:id` stays the revoke call.
+ */
+export async function deletePersonalAccessToken(id: string): Promise<void> {
+  await api.delete<void>(`/pat/${id}/permanent`);
+}
+
 // Email settings API — issue #124, epic #109.
 //
 // Three calls, one controller (`system_settings:read` to read,
